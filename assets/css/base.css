@@ -44,7 +44,11 @@ button,input,select,textarea{font:inherit;color:inherit}
 .nav-link:hover{background:var(--surface-2)}
 .nav-link[aria-current="page"]{background:var(--primary-soft);color:var(--primary);font-weight:600}
 .nav-link .ico{width:22px;text-align:center;font-size:1.15rem}
-.side .spacer{flex:1}
+.side .brand{flex:none}
+.side-nav{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:2px;padding-block:6px}
+.side-foot{flex:none;padding-top:10px;border-top:1px solid var(--border)}
+.side-foot .btn{width:100%}
+@media (min-width:900px) and (max-height:800px){.side .nav-link{min-height:38px;padding:6px 12px}}
 .main{flex:1;min-width:0;padding:16px 16px calc(var(--nav-h) + 24px + env(safe-area-inset-bottom))}
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
 .status-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--surface-2);font-size:.85rem;color:var(--muted)}

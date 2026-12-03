@@ -27,6 +27,8 @@ async function renderRoute() {
   }
   if (path === '/login') { go('/'); return; }
 
+  // الصفحة الرئيسية بلا لاحقة: نخفي "#/" من شريط العنوان (الهاش ضروري فقط للصفحات الأخرى لتفادي 404 في GitHub Pages)
+  if (path === '/' && (location.hash === '#/' || location.hash === '#')) history.replaceState(null, '', location.pathname + location.search);
   const route = resolve(path);
   const { root, content } = buildShell(path, api.state.settings?.business_name);
   clear(app).append(root);

@@ -380,5 +380,6 @@
   "rep.c.expectedProfit": "Expected profit",
   "rep.c.low": "Low stock",
   "auth.locked": "Too many failed attempts. Wait",
-  "auth.notConfirmed": "Email is not confirmed. Confirm the user in the Supabase dashboard."
+  "auth.notConfirmed": "Email is not confirmed. Confirm the user in the Supabase dashboard.",
+  "auth.badConfig": "Supabase is misconfigured: check the anon key and URL in js/config.js."
 }

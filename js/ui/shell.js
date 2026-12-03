@@ -28,9 +28,8 @@ export function buildShell(current, businessName) {
 
   const side = h('aside', { class: 'side' },
     h('div', { class: 'brand' }, h('img', { src: 'assets/icons/icon.svg', alt: '' }), h('span', { text: businessName || t('app.name') })),
-    NAV.map((n) => link(n, current)),
-    h('div', { class: 'spacer' }),
-    h('button', { class: 'btn sm', id: 'logout', type: 'button', text: t('auth.logout') }),
+    h('div', { class: 'side-nav' }, NAV.map((n) => link(n, current))),
+    h('div', { class: 'side-foot' }, h('button', { class: 'btn', id: 'logout', type: 'button', text: `⎋ ${t('auth.logout')}` })),
   );
 
   const bottomItems = NAV.filter((n) => n.bottom && n.path !== '/settings');

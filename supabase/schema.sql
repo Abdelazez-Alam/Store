@@ -571,6 +571,14 @@ grant execute on function public.post_invoice(jsonb) to authenticated;
 grant execute on function public.adjust_stock(uuid, numeric, text, numeric, boolean) to authenticated;
 grant execute on function public.record_payment(uuid, numeric, text, public.payment_method, text) to authenticated;
 
+-- صلاحيات صريحة لدور authenticated (مشاريع Supabase الحديثة لا تمنحها تلقائياً للجداول الجديدة؛
+-- بدونها يرجع الطلب 403 permission denied رغم نجاح تسجيل الدخول). RLS يبقى هو الحاجز الفعلي.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.settings, public.categories, public.products,
+      public.parties, public.expenses, public.backups to authenticated;
+grant select on public.invoices, public.invoice_items, public.stock_movements, public.payments to authenticated;
+grant select on public.v_daily_summary, public.v_low_stock, public.v_inventory_value to authenticated;
+
 -- منع أي جداول/دوال مستقبلية من أن تُمنح للـ anon تلقائياً
 alter default privileges in schema public revoke all on tables    from anon;
 alter default privileges in schema public revoke all on functions from anon;

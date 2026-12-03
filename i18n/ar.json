@@ -380,5 +380,6 @@
   "rep.c.expectedProfit": "الربح المتوقع",
   "rep.c.low": "نقص مخزون",
   "auth.locked": "محاولات كثيرة خاطئة. انتظر",
-  "auth.notConfirmed": "البريد الإلكتروني غير مؤكَّد. فعّل Auto Confirm للمستخدم من لوحة Supabase أو أكّد بريده."
+  "auth.notConfirmed": "البريد الإلكتروني غير مؤكَّد. فعّل Auto Confirm للمستخدم من لوحة Supabase أو أكّد بريده.",
+  "auth.badConfig": "إعداد Supabase غير صحيح: تحقق من المفتاح (anon) والعنوان في js/config.js."
 }

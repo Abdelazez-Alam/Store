@@ -32,6 +32,7 @@ export function renderLogin(root, { configured, onSubmit }) {
       catch (ex) {
         pass.value = '';
         if (ex?.message === 'email_not_confirmed') { err.textContent = t('auth.notConfirmed'); btn.disabled = !configured; return; }
+        if (ex?.message === 'bad_config') { err.textContent = t('auth.badConfig'); btn.disabled = !configured; return; }
         if (ex?.message === 'network') { err.textContent = t('err.offline'); btn.disabled = !configured; return; }
         err.textContent = t('auth.failed'); fails += 1;
         if (fails >= 5) {

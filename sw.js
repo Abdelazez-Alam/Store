@@ -1,5 +1,5 @@
 // Service Worker: كاش لملفات التطبيق ليعمل دون إنترنت. لا يخزّن أبداً طلبات Supabase (بيانات/جلسات).
-const VERSION = 'v8';
+const VERSION = 'v11';
 const CACHE = `app-${VERSION}`;
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
@@ -11,7 +11,7 @@ const SHELL = [
   'js/ui/shell.js', 'js/ui/toast.js', 'js/ui/modal.js', 'js/db/products.js', 'js/utils/format.js', 'js/pages/products.js', 'js/pages/ledger.js', 'js/pages/parties.js', 'js/pages/expenses.js', 'js/ui/chart.js', 'js/db/reports.js', 'js/db/ledger.js', 'js/db/expenses.js', 'js/utils/dates.js', 'js/db/rpc.js', 'js/offline/idb.js', 'js/offline/net.js', 'js/offline/cache.js', 'js/offline/queue.js', 'js/offline/sync.js', 'js/offline/warm.js', 'js/ui/syncstatus.js', 'js/pages/invoices.js', 'js/pages/invoice-editor.js', 'js/pages/pos.js', 'js/db/invoices.js', 'js/db/parties.js', 'js/utils/calc.js',
   'js/utils/dom.js', 'js/utils/validate.js',
   'js/pages/backup.js', 'js/pages/reports.js', 'js/db/backup.js', 'js/db/exports.js', 'js/db/paged.js', 'js/utils/csv.js', 'js/utils/xlsx.js', 'js/utils/hash.js',
-  'js/pages/login.js', 'js/pages/dashboard.js', 'js/pages/settings.js', 'js/pages/soon.js', 'js/pages/more.js',
+  'js/pages/login.js', 'js/pages/dashboard.js', 'js/pages/settings.js', 'js/pages/more.js',
 ];
 
 self.addEventListener('install', (e) => {
