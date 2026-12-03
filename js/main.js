@@ -5,6 +5,7 @@ import { renderLogin } from './pages/login.js';
 import { buildShell } from './ui/shell.js';
 import { currentPath, resolve, go, runLeaves } from './router.js';
 import { toast } from './ui/toast.js';
+import { isAuthError } from './offline/net.js';
 
 const app = document.getElementById('app');
 const boot = document.getElementById('boot');
@@ -36,10 +37,20 @@ async function renderRoute() {
     const mod = await route.page();
     await mod.render(content, route);
     content.querySelector('#logout-more')?.addEventListener('click', () => api.auth.signOut());
-  } catch {
+  } catch (e) {
+    if (isAuthError(e)) { await dropSession(); return; }
     // رسالة عامة فقط: لا نكشف تفاصيل داخلية للمستخدم
     content.append(h('div', { class: 'card err', text: t('common.error') }));
   }
+}
+
+// جلسة غير صالحة (مستخدم محذوف/رمز منتهٍ): نمسحها محلياً ونعرض الدخول، ولا نُبقي بيانات الحساب السابق
+async function dropSession() {
+  if (!api) return;
+  await api.auth.signOutLocal();
+  api.state.session = null; api.state.settings = null;
+  lsSet('last_uid', null); await api.clearCache();
+  go('/login'); renderRoute();
 }
 
 function showLogin() {
@@ -61,6 +72,9 @@ async function afterLogin() {
   if (!session && !navigator.onLine && lsGet('last_uid')) session = { user: { id: lsGet('last_uid') }, offline: true };
   api.state.session = session;
   if (!session) return;
+  if (!session.offline && (await api.auth.verifyUser()) === 'invalid') { await dropSession(); return; }
+  // حساب مختلف عن آخر حساب على هذا الجهاز: لا نعرض كاش الحساب السابق
+  if (lsGet('last_uid') && lsGet('last_uid') !== session.user.id) await api.clearCache();
   lsSet('last_uid', session.user.id);
   const s = await api.loadSettings();
   api.applySettingsToUI(s);
@@ -85,10 +99,10 @@ async function start() {
   let syncStarted = false;
   api = {
     auth, state: state.state, loadSettings: state.loadSettings, applySettingsToUI: state.applySettingsToUI,
-    sync, warm, mountStatus: status.mountStatus,
+    sync, warm, mountStatus: status.mountStatus, clearCache: cache.clearCache,
     startSync: () => { if (!syncStarted) { syncStarted = true; sync.startAutoSync(); } warm.warmCache(); },
   };
-  try { await afterLogin(); } catch { toast(t('common.error'), 'error'); }
+  try { await afterLogin(); } catch (e) { if (isAuthError(e)) await dropSession(); else toast(t('common.error'), 'error'); }
 
   auth.onAuthChange((event, session) => {
     if (event === 'SIGNED_OUT') {
