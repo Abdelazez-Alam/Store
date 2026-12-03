@@ -29,8 +29,11 @@ export function renderLogin(root, { configured, onSubmit }) {
       if (!email.value.trim() || !pass.value) { err.textContent = t('auth.failed'); return; }
       btn.disabled = true;
       try { await onSubmit(email.value.trim(), pass.value); fails = 0; saveLock(); }
-      catch {
-        err.textContent = t('auth.failed'); pass.value = ''; fails += 1;
+      catch (ex) {
+        pass.value = '';
+        if (ex?.message === 'email_not_confirmed') { err.textContent = t('auth.notConfirmed'); btn.disabled = !configured; return; }
+        if (ex?.message === 'network') { err.textContent = t('err.offline'); btn.disabled = !configured; return; }
+        err.textContent = t('auth.failed'); fails += 1;
         if (fails >= 5) {
           lockUntil = Date.now() + Math.min(600, 30 * 2 ** (fails - 5)) * 1000; saveLock(); showLock();
           clearInterval(tick); tick = setInterval(() => { if (!showLock()) err.textContent = ''; }, 1000); return;
