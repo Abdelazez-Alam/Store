@@ -379,5 +379,6 @@
   "rep.c.retailValue": "قيمة بسعر البيع",
   "rep.c.expectedProfit": "الربح المتوقع",
   "rep.c.low": "نقص مخزون",
-  "auth.locked": "محاولات كثيرة خاطئة. انتظر"
+  "auth.locked": "محاولات كثيرة خاطئة. انتظر",
+  "auth.notConfirmed": "البريد الإلكتروني غير مؤكَّد. فعّل Auto Confirm للمستخدم من لوحة Supabase أو أكّد بريده."
 }
