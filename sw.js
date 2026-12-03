@@ -1,5 +1,5 @@
 // Service Worker: كاش لملفات التطبيق ليعمل دون إنترنت. لا يخزّن أبداً طلبات Supabase (بيانات/جلسات).
-const VERSION = 'v9';
+const VERSION = 'v8';
 const CACHE = `app-${VERSION}`;
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
