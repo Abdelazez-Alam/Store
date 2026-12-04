@@ -24,7 +24,7 @@ async function withPendingStock(products) {
 
 export async function listProducts() {
   const rows = await cached('products', async () => {
-    return fetchAll((a, b) => supabase.from('products').select('*').order('name').order('id').range(a, b));
+    return fetchAll((a, b) => supabase.from('products').select('*').is('deleted_at', null).order('name').order('id').range(a, b));
   });
   return withPendingStock(rows);
 }
@@ -74,7 +74,7 @@ export async function updateProduct(id, patch) {
 }
 
 export async function deleteProduct(id) {
-  const { error } = await supabase.from('products').delete().eq('id', id);
+  const { error } = await supabase.from('products').update({ deleted_at: new Date().toISOString(), is_active: false }).eq('id', id);
   if (error) fail(error);
 }
 

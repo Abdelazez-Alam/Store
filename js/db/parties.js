@@ -4,7 +4,7 @@ import { fetchAll } from './paged.js';
 
 export async function listParties() {
   return cached('parties', async () => {
-    return fetchAll((a, b) => supabase.from('parties').select('*').order('name').order('id').range(a, b));
+    return fetchAll((a, b) => supabase.from('parties').select('*').is('deleted_at', null).order('name').order('id').range(a, b));
   });
 }
 
@@ -21,7 +21,7 @@ export async function updateParty(id, patch) {
 }
 
 export async function deleteParty(id) {
-  const { error } = await supabase.from('parties').delete().eq('id', id);
+  const { error } = await supabase.from('parties').update({ deleted_at: new Date().toISOString(), is_active: false }).eq('id', id);
   if (error) { const e = new Error(error.message); e.code = error.code; throw e; }
 }
 

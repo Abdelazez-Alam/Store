@@ -12,6 +12,7 @@ export const NAV = [
   { path: '/expenses', key: 'nav.expenses', ico: '💸' },
   { path: '/reports', key: 'nav.reports', ico: '📊' },
   { path: '/backup', key: 'nav.backup', ico: '💾' },
+  { path: '/audit', key: 'nav.audit', ico: '🕵️' },
   { path: '/settings', key: 'nav.settings', ico: '⚙️', bottom: true },
 ];
 
