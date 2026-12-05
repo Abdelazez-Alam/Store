@@ -2,7 +2,7 @@ import { h } from '../utils/dom.js';
 import { t } from '../i18n.js';
 import { state } from '../state.js';
 import { toast } from '../ui/toast.js';
-import { openModal } from '../ui/modal.js';
+import { openModal, confirmModal } from '../ui/modal.js';
 import { money, num } from '../utils/format.js';
 import { toNumber } from '../utils/validate.js';
 import { computeTotals, r2 } from '../utils/calc.js';
@@ -11,6 +11,7 @@ import { listQueue } from '../offline/queue.js';
 import { onStatus } from '../offline/sync.js';
 import { openCenter } from '../ui/syncstatus.js';
 import { onLeave } from '../router.js';
+import { deleteInvoice } from '../db/history.js';
 import { listInvoices, getInvoiceItems, returnedQtyByProduct, submitInvoice, errorKey, errorDetail } from '../db/invoices.js';
 
 const fmtDate = (iso) => new Date(iso).toLocaleString(document.documentElement.lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' });
@@ -117,8 +118,23 @@ export async function render(root, ctx) {
       Number(inv.total) > Number(inv.paid_amount) ? row(t('inv.remaining'), money(r2(inv.total - inv.paid_amount), cur), 'neg') : null,
       isSale ? row(t('inv.profit'), money(inv.profit, cur), Number(inv.profit) < 0 ? 'neg' : 'pos') : null,
       inv.notes ? h('p', { class: 'muted', text: inv.notes }) : null,
-      canReturn ? h('button', { class: 'btn', type: 'button', text: t('inv.return'), onclick: () => { m.close(); returnForm(inv, items); } }) : null);
+      h('div', { class: 'row' },
+        canReturn ? h('button', { class: 'btn', type: 'button', text: t('inv.return'), onclick: () => { m.close(); returnForm(inv, items); } }) : null,
+        h('button', { class: 'btn danger', type: 'button', text: t('inv.delete'), onclick: () => removeInvoice(inv, m) })));
     const m = openModal(inv.number, body);
+  }
+
+  async function removeInvoice(inv, m) {
+    if (!await confirmModal(`${t('inv.confirmDelete')}\n${inv.number}`, t('inv.delete'), t('common.cancel'))) return;
+    try {
+      await deleteInvoice(inv.id); m.close(); toast(t('inv.deleted')); await reload();
+    } catch (e) {
+      const k = String(e?.code ?? e?.message ?? '');
+      const known = ['has_returns', 'insufficient_stock', 'invoice_not_found', 'offline'];
+      const hit = known.find((x) => k.startsWith(x));
+      const detail = k === 'insufficient_stock' ? errorDetail(e) : '';
+      toast(hit ? `${t(`err.${hit}`)}${detail ? `: ${detail}` : ''}` : t('common.error'), 'error');
+    }
   }
 
   async function returnForm(inv, items) {

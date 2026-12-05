@@ -110,7 +110,7 @@ create table public.counters (
   primary key (owner_id, kind)
 );
 
--- 3.6 الفواتير (لا تُعدَّل ولا تُحذف؛ التصحيح عبر مرتجع)
+-- 3.6 الفواتير (لا تُعدَّل؛ الحذف فقط عبر delete_invoice / purge_history التي تعكس الأثر وتُسجَّل في audit_log)
 create table public.invoices (
   id                  uuid primary key default gen_random_uuid(),
   owner_id            uuid not null default auth.uid() references auth.users(id) on delete cascade,
@@ -247,7 +247,7 @@ create trigger trg_audit_parties    after insert or update or delete on public.p
 create trigger trg_audit_categories after insert or update or delete on public.categories for each row execute function public.audit_row();
 create trigger trg_audit_expenses   after insert or update or delete on public.expenses   for each row execute function public.audit_row();
 create trigger trg_audit_settings   after insert or update or delete on public.settings   for each row execute function public.audit_row();
-create trigger trg_audit_invoices   after insert on public.invoices for each row execute function public.audit_row();
+create trigger trg_audit_invoices   after insert or delete on public.invoices for each row execute function public.audit_row();
 create trigger trg_audit_payments   after insert on public.payments for each row execute function public.audit_row();
 
 alter table public.audit_log enable row level security;
@@ -729,3 +729,129 @@ end $$;
 revoke execute on function public._with_owner(jsonb, uuid) from public, anon, authenticated;
 revoke execute on function public.restore_backup(jsonb) from public, anon;
 grant  execute on function public.restore_backup(jsonb) to authenticated;
+
+-- ---------- 8) حذف الفواتير وتنظيف السجلات (عكس الأثر + تدقيق) ----------
+-- حذف فاتورة واحدة: يعيد المخزون وأرصدة الطرف تلقائياً ويحذف حركاتها من سجل المخزون (فيبقى السجل مطابقاً للكمية).
+create or replace function public.delete_invoice(p_id uuid)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_inv public.invoices%rowtype;
+  v_set public.settings%rowtype;
+  v_prod public.products%rowtype;
+  r record;
+  v_dir int; v_pdir int; v_after numeric;
+begin
+  if v_uid is null then raise exception 'not_authenticated'; end if;
+  select * into v_inv from public.invoices where id = p_id and owner_id = v_uid for update;
+  if not found then raise exception 'invoice_not_found'; end if;
+  if exists (select 1 from public.invoices where original_invoice_id = p_id and owner_id = v_uid) then
+    raise exception 'has_returns';                     -- احذف المرتجعات أولاً
+  end if;
+  perform set_config('app.bypass_stock_guard', 'on', true);
+  select * into v_set from public.settings where owner_id = v_uid;
+
+  v_dir  := case when v_inv.type in ('sale','purchase_return') then -1 else 1 end;
+  v_pdir := case when v_inv.type in ('sale','purchase_return') then  1 else -1 end;
+
+  for r in select product_id, sum(qty) as q from public.invoice_items
+            where invoice_id = p_id group by product_id order by product_id loop
+    select * into v_prod from public.products where id = r.product_id and owner_id = v_uid for update;
+    if found and v_prod.track_stock then
+      v_after := v_prod.stock_qty - v_dir * r.q;
+      if v_after < 0 and not coalesce(v_set.allow_negative_stock, false) then
+        raise exception 'insufficient_stock: %', v_prod.name;
+      end if;
+      update public.products set stock_qty = v_after where id = v_prod.id;
+    end if;
+  end loop;
+
+  if v_inv.party_id is not null then
+    update public.parties set balance = balance - v_pdir * (v_inv.total - v_inv.paid_amount)
+     where id = v_inv.party_id and owner_id = v_uid;
+  end if;
+
+  delete from public.payments        where invoice_id = p_id and owner_id = v_uid;
+  delete from public.stock_movements where invoice_id = p_id and owner_id = v_uid;
+  delete from public.invoices        where id = p_id and owner_id = v_uid;   -- البنود تُحذف بالتتالي
+end $$;
+
+-- مسح سجلات كاملة: مبيعات / مشتريات / سجل حركات المخزون (للتنظيف بعد التجربة).
+-- p_zero_stock: يصفّر الكميات والتكلفة (يتطلب p_stock). غير ذلك تبقى الكميات ويُعاد بناء السجل برصيد افتتاحي.
+create or replace function public.purge_history(
+  p_sales boolean, p_purchases boolean, p_stock boolean, p_zero_stock boolean default false
+) returns jsonb
+language plpgsql security definer set search_path = '' set statement_timeout = '180s'
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_types text[] := '{}';
+  n_inv bigint := 0; n_mov bigint := 0;
+begin
+  if v_uid is null then raise exception 'not_authenticated'; end if;
+  if not (coalesce(p_sales,false) or coalesce(p_purchases,false) or coalesce(p_stock,false)) then
+    raise exception 'nothing_selected';
+  end if;
+  if coalesce(p_zero_stock,false) and not coalesce(p_stock,false) then raise exception 'zero_requires_stock'; end if;
+  perform set_config('app.bypass_stock_guard', 'on', true);
+  perform set_config('app.skip_audit', 'on', true);
+
+  if p_sales     then v_types := v_types || array['sale','sale_return']; end if;
+  if p_purchases then v_types := v_types || array['purchase','purchase_return']; end if;
+
+  if cardinality(v_types) > 0 then
+    -- أرصدة العملاء/الموردين: نطرح أثر الفواتير المحذوفة فقط (لا نمس الدفعات المستقلة)
+    update public.parties p set balance = p.balance - d.x
+      from (select i.party_id,
+                   sum(case when i.type in ('sale','purchase_return') then 1 else -1 end * (i.total - i.paid_amount)) as x
+              from public.invoices i
+             where i.owner_id = v_uid and i.type::text = any (v_types) and i.party_id is not null
+             group by i.party_id) d
+     where p.id = d.party_id and p.owner_id = v_uid;
+
+    -- إن لم نمسح سجل المخزون كاملاً: نعوّض حركات الفواتير المحذوفة بتسوية واحدة لكل منتج ليبقى السجل مطابقاً للكمية
+    if not coalesce(p_stock,false) then
+      insert into public.stock_movements(owner_id, product_id, type, qty_change, qty_before, qty_after, unit_cost, reason)
+      select v_uid, m.product_id, 'adjustment', sum(m.qty_change), pr.stock_qty - sum(m.qty_change), pr.stock_qty,
+             pr.avg_cost, 'archived history'
+        from public.stock_movements m join public.products pr on pr.id = m.product_id
+       where m.owner_id = v_uid
+         and m.invoice_id in (select id from public.invoices where owner_id = v_uid and type::text = any (v_types))
+       group by m.product_id, pr.stock_qty, pr.avg_cost
+      having sum(m.qty_change) <> 0;
+    end if;
+
+    delete from public.payments where owner_id = v_uid
+      and invoice_id in (select id from public.invoices where owner_id = v_uid and type::text = any (v_types));
+    delete from public.stock_movements where owner_id = v_uid
+      and invoice_id in (select id from public.invoices where owner_id = v_uid and type::text = any (v_types));
+    update public.invoices set original_invoice_id = null where owner_id = v_uid and type::text = any (v_types);
+    delete from public.invoices where owner_id = v_uid and type::text = any (v_types);
+    get diagnostics n_inv = row_count;
+    delete from public.counters where owner_id = v_uid and kind = any (v_types);
+  end if;
+
+  if coalesce(p_stock,false) then
+    delete from public.stock_movements where owner_id = v_uid;
+    get diagnostics n_mov = row_count;
+    if coalesce(p_zero_stock,false) then
+      update public.products set stock_qty = 0, avg_cost = 0 where owner_id = v_uid and track_stock;
+    else
+      insert into public.stock_movements(owner_id, product_id, type, qty_change, qty_before, qty_after, unit_cost, reason)
+      select v_uid, id, 'opening', stock_qty, 0, stock_qty, avg_cost, 'rebase after purge'
+        from public.products where owner_id = v_uid and track_stock and stock_qty <> 0;
+    end if;
+  end if;
+
+  insert into public.audit_log(owner_id, table_name, op, new_data)
+  values (v_uid, 'history', 'PURGE', jsonb_build_object('sales', coalesce(p_sales,false), 'purchases', coalesce(p_purchases,false),
+          'stock', coalesce(p_stock,false), 'zero_stock', coalesce(p_zero_stock,false), 'invoices', n_inv, 'movements', n_mov));
+  return jsonb_build_object('invoices', n_inv, 'movements', n_mov);
+end $$;
+
+revoke execute on function public.delete_invoice(uuid) from public, anon;
+revoke execute on function public.purge_history(boolean, boolean, boolean, boolean) from public, anon;
+grant  execute on function public.delete_invoice(uuid) to authenticated;
+grant  execute on function public.purge_history(boolean, boolean, boolean, boolean) to authenticated;
