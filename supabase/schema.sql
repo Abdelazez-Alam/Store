@@ -947,3 +947,51 @@ revoke execute on function public.admin_health() from public, anon;
 revoke execute on function public.check_integrity() from public, anon;
 grant  execute on function public.admin_health() to authenticated;
 grant  execute on function public.check_integrity() to authenticated;
+
+-- ---------- 10) التحقق بخطوتين (MFA): فرض aal2 لمن فعّله ----------
+-- mfa_ok(): true إن كانت الجلسة aal2 أو لم يفعّل المستخدم أي عامل تحقق (فلا يُقفل من لم يفعّله).
+create or replace function public.mfa_ok()
+returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select coalesce((select auth.jwt() ->> 'aal'), '') = 'aal2'
+      or not exists (select 1 from auth.mfa_factors f
+                      where f.user_id = (select auth.uid()) and f.status = 'verified');
+$$;
+revoke all on function public.mfa_ok() from public, anon;
+grant execute on function public.mfa_ok() to authenticated;
+
+create or replace function public.mfa_guard()
+returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  if not public.mfa_ok() then
+    raise exception 'mfa_required' using errcode = '42501';
+  end if;
+  return null;
+end $$;
+
+create trigger trg_mfa_settings       before insert or update or delete on public.settings for each statement execute function public.mfa_guard();
+create trigger trg_mfa_categories     before insert or update or delete on public.categories for each statement execute function public.mfa_guard();
+create trigger trg_mfa_products       before insert or update or delete on public.products for each statement execute function public.mfa_guard();
+create trigger trg_mfa_parties        before insert or update or delete on public.parties for each statement execute function public.mfa_guard();
+create trigger trg_mfa_expenses       before insert or update or delete on public.expenses for each statement execute function public.mfa_guard();
+create trigger trg_mfa_backups        before insert or update or delete on public.backups for each statement execute function public.mfa_guard();
+create trigger trg_mfa_invoices       before insert or update or delete on public.invoices for each statement execute function public.mfa_guard();
+create trigger trg_mfa_invoice_items  before insert or update or delete on public.invoice_items for each statement execute function public.mfa_guard();
+create trigger trg_mfa_stock_movements before insert or update or delete on public.stock_movements for each statement execute function public.mfa_guard();
+create trigger trg_mfa_payments       before insert or update or delete on public.payments for each statement execute function public.mfa_guard();
+create trigger trg_mfa_counters       before insert or update or delete on public.counters for each statement execute function public.mfa_guard();
+
+create policy mfa_select_settings on public.settings as restrictive for select to authenticated using (public.mfa_ok());
+create policy mfa_select_categories on public.categories as restrictive for select to authenticated using (public.mfa_ok());
+create policy mfa_select_products on public.products as restrictive for select to authenticated using (public.mfa_ok());
+create policy mfa_select_parties on public.parties as restrictive for select to authenticated using (public.mfa_ok());
+create policy mfa_select_expenses on public.expenses as restrictive for select to authenticated using (public.mfa_ok());
+create policy mfa_select_backups on public.backups as restrictive for select to authenticated using (public.mfa_ok());
+create policy mfa_select_invoices on public.invoices as restrictive for select to authenticated using (public.mfa_ok());
+create policy mfa_select_invoice_items on public.invoice_items as restrictive for select to authenticated using (public.mfa_ok());
+create policy mfa_select_stock_movements on public.stock_movements as restrictive for select to authenticated using (public.mfa_ok());
+create policy mfa_select_payments on public.payments as restrictive for select to authenticated using (public.mfa_ok());
+create policy mfa_select_audit_log on public.audit_log as restrictive for select to authenticated using (public.mfa_ok());

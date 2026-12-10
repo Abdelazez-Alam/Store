@@ -47,3 +47,45 @@ export async function verifyUser() {
 export async function signOutLocal() {
   try { await supabase.auth.signOut({ scope: 'local' }); } catch { /* ignore */ }
 }
+
+// ---------- التحقق بخطوتين (TOTP) ----------
+const mfaErr = (error) => {
+  if (!navigator.onLine || error?.status === 0 || /fetch|network/i.test(error?.message || '')) return new Error('network');
+  return new Error('mfa_invalid'); // لا نكشف تفاصيل: الرمز خاطئ أو منتهٍ
+};
+const verifiedFactors = (data) => (data?.totp ?? []).filter((f) => f.status === 'verified');
+
+export async function mfaStatus() {
+  const [a, f] = await Promise.all([supabase.auth.mfa.getAuthenticatorAssuranceLevel(), supabase.auth.mfa.listFactors()]);
+  if (a.error || f.error) throw mfaErr(a.error || f.error);
+  return { current: a.data?.currentLevel, next: a.data?.nextLevel, factors: verifiedFactors(f.data) };
+}
+// true: المستخدم فعّل MFA وجلسته الحالية بكلمة المرور فقط (aal1) ويلزمه إدخال الرمز
+export async function mfaNeeded() {
+  const s = await mfaStatus();
+  return s.next === 'aal2' && s.current !== 'aal2';
+}
+export async function mfaVerify(code) {
+  const { factors } = await mfaStatus();
+  if (!factors.length || !/^\d{6}$/.test(String(code))) throw new Error('mfa_invalid');
+  const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: factors[0].id, code: String(code) });
+  if (error) throw mfaErr(error);
+}
+// بدء التفعيل: نحذف أي محاولة سابقة لم تكتمل ثم نُنشئ عاملاً جديداً
+export async function mfaEnroll() {
+  const { data: all, error: e0 } = await supabase.auth.mfa.listFactors();
+  if (e0) throw mfaErr(e0);
+  for (const f of (all?.all ?? []).filter((x) => x.status !== 'verified')) await supabase.auth.mfa.unenroll({ factorId: f.id });
+  const { data, error } = await supabase.auth.mfa.enroll({ factorType: 'totp', friendlyName: `store-${Date.now()}` });
+  if (error) throw mfaErr(error);
+  return { id: data.id, qr: data.totp.qr_code, secret: data.totp.secret };
+}
+export async function mfaConfirm(factorId, code) {
+  if (!/^\d{6}$/.test(String(code))) throw new Error('mfa_invalid');
+  const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId, code: String(code) });
+  if (error) throw mfaErr(error);
+}
+export async function mfaDisable(factorId) {
+  const { error } = await supabase.auth.mfa.unenroll({ factorId });
+  if (error) throw mfaErr(error);
+}

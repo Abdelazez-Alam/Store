@@ -3,6 +3,7 @@ import { t } from '../i18n.js';
 import { toast } from '../ui/toast.js';
 import { confirmModal } from '../ui/modal.js';
 import { purgeCard } from '../ui/purge-card.js';
+import { mfaCard } from '../ui/mfa-card.js';
 import { downloadCSV } from '../utils/csv.js';
 import { pendingCount, lastBackup } from '../db/backup.js';
 import { isNetworkError } from '../offline/net.js';
@@ -115,6 +116,6 @@ export async function render(root) {
   tools.append(h('h2', { text: t('adm.tools') }),
     h('div', { class: 'row' }, h('a', { class: 'btn', href: '#/backup', text: t('nav.backup') }), h('a', { class: 'btn', href: '#/audit', text: t('nav.audit') }), csvBtn));
 
-  root.append(h('div', { class: 'page-enter' }, h('h1', { text: t('nav.admin') }), err, health, integ, sec, deletedBox, tools, purgeCard()));
+  root.append(h('div', { class: 'page-enter' }, h('h1', { text: t('nav.admin') }), err, health, integ, sec, mfaCard(), deletedBox, tools, purgeCard()));
   await Promise.all([loadHealth(), loadDeleted()]);
 }

@@ -2,6 +2,7 @@ import { IS_CONFIGURED } from './config.js';
 import { h, clear } from './utils/dom.js';
 import { setLocale, savedLocale, t } from './i18n.js';
 import { renderLogin } from './pages/login.js';
+import { renderMfa } from './pages/mfa.js';
 import { buildShell } from './ui/shell.js';
 import { currentPath, resolve, go, runLeaves } from './router.js';
 import { toast } from './ui/toast.js';
@@ -55,13 +56,26 @@ async function dropSession() {
   go('/login'); renderRoute();
 }
 
+let pendingMfa = false; // كلمة المرور صحيحة لكن الرمز لم يُدخل بعد
+
+function showMfa() {
+  clear(app);
+  renderMfa(app, {
+    onVerify: async (code) => { await api.auth.mfaVerify(code); pendingMfa = false; await afterLogin(); go('/'); renderRoute(); },
+    onCancel: async () => { pendingMfa = false; await api.auth.signOutLocal(); api.state.session = null; showLogin(); },
+  });
+  showApp();
+}
+
 function showLogin() {
+  if (pendingMfa) return showMfa();
   clear(app);
   renderLogin(app, {
     configured: IS_CONFIGURED,
     onSubmit: async (email, pass) => {
       await api.auth.signIn(email, pass);
-      await afterLogin();
+      try { await afterLogin(); }
+      catch (e) { if (e?.message === 'mfa_required') { pendingMfa = true; showLogin(); return; } throw e; }
       go('/');
     },
   });
@@ -74,6 +88,8 @@ async function afterLogin() {
   if (!session && !navigator.onLine && lsGet('last_uid')) session = { user: { id: lsGet('last_uid') }, offline: true };
   api.state.session = session;
   if (!session) return;
+  // MFA مفعّل والجلسة بكلمة المرور فقط: لا ندخل التطبيق قبل إدخال الرمز
+  if (!session.offline && navigator.onLine && await api.auth.mfaNeeded().catch(() => false)) { api.state.session = null; throw new Error('mfa_required'); }
   if (!session.offline && (await api.auth.verifyUser()) === 'invalid') { await dropSession(); return; }
   // حساب مختلف عن آخر حساب على هذا الجهاز: لا نعرض كاش الحساب السابق
   if (lsGet('last_uid') && lsGet('last_uid') !== session.user.id) await api.clearCache();
@@ -104,7 +120,7 @@ async function start() {
     sync, warm, mountStatus: status.mountStatus, clearCache: cache.clearCache,
     startSync: () => { if (!syncStarted) { syncStarted = true; sync.startAutoSync(); } warm.warmCache(); },
   };
-  try { await afterLogin(); } catch (e) { if (isAuthError(e)) await dropSession(); else toast(t('common.error'), 'error'); }
+  try { await afterLogin(); } catch (e) { if (e?.message === 'mfa_required') { pendingMfa = true; } else if (isAuthError(e)) await dropSession(); else toast(t('common.error'), 'error'); }
 
   auth.onAuthChange((event, session) => {
     if (event === 'SIGNED_OUT') {
