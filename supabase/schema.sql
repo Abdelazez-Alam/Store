@@ -855,3 +855,95 @@ revoke execute on function public.delete_invoice(uuid) from public, anon;
 revoke execute on function public.purge_history(boolean, boolean, boolean, boolean) from public, anon;
 grant  execute on function public.delete_invoice(uuid) to authenticated;
 grant  execute on function public.purge_history(boolean, boolean, boolean, boolean) to authenticated;
+
+-- ---------- 9) صفحة الإدارة: صحة النظام وفحص السلامة (قراءة فقط) ----------
+create or replace function public.admin_health()
+returns jsonb
+language plpgsql stable security definer set search_path = ''
+as $$
+declare v_uid uuid := auth.uid();
+begin
+  if v_uid is null then raise exception 'not_authenticated'; end if;
+  return jsonb_build_object(
+    'counts', jsonb_build_object(
+      'products',      (select count(*) from public.products  where owner_id = v_uid and deleted_at is null),
+      'parties',       (select count(*) from public.parties   where owner_id = v_uid and deleted_at is null),
+      'categories',    (select count(*) from public.categories where owner_id = v_uid),
+      'invoices',      (select count(*) from public.invoices  where owner_id = v_uid),
+      'invoice_items', (select count(*) from public.invoice_items where owner_id = v_uid),
+      'stock_movements',(select count(*) from public.stock_movements where owner_id = v_uid),
+      'payments',      (select count(*) from public.payments  where owner_id = v_uid),
+      'expenses',      (select count(*) from public.expenses  where owner_id = v_uid),
+      'audit_log',     (select count(*) from public.audit_log where owner_id = v_uid),
+      'backups',       (select count(*) from public.backups   where owner_id = v_uid)),
+    'deleted', jsonb_build_object(
+      'products', (select count(*) from public.products where owner_id = v_uid and deleted_at is not null),
+      'parties',  (select count(*) from public.parties  where owner_id = v_uid and deleted_at is not null)),
+    'db_size', pg_database_size(current_database()),
+    'last_snapshot', (select max(created_at) from public.backups where owner_id = v_uid),
+    'email', (select email from auth.users where id = v_uid),
+    'last_sign_in', (select last_sign_in_at from auth.users where id = v_uid));
+end $$;
+
+create or replace function public.check_integrity()
+returns jsonb
+language plpgsql stable security definer set search_path = '' set statement_timeout = '60s'
+as $$
+declare
+  v_uid uuid := auth.uid();
+  a jsonb; b jsonb; c jsonb; d jsonb; e jsonb; f jsonb;
+begin
+  if v_uid is null then raise exception 'not_authenticated'; end if;
+
+  select coalesce(jsonb_agg(to_jsonb(x)), '[]') into a from (
+    select p.id, p.name, p.stock_qty, coalesce(sum(m.qty_change), 0) as ledger
+      from public.products p left join public.stock_movements m on m.product_id = p.id
+     where p.owner_id = v_uid and p.track_stock
+     group by p.id having p.stock_qty <> coalesce(sum(m.qty_change), 0) limit 50) x;
+
+  select coalesce(jsonb_agg(to_jsonb(x)), '[]') into b from (
+    select * from (
+      select pa.id, pa.name, pa.balance,
+             coalesce((select sum(case when i.type in ('sale','purchase_return') then 1 else -1 end * (i.total - i.paid_amount))
+                         from public.invoices i where i.party_id = pa.id), 0)
+           + coalesce((select sum(case when y.direction = 'in' then -y.amount else y.amount end)
+                         from public.payments y where y.party_id = pa.id and y.invoice_id is null), 0) as expected
+        from public.parties pa where pa.owner_id = v_uid) q
+     where q.balance <> q.expected limit 50) x;
+
+  select coalesce(jsonb_agg(to_jsonb(x)), '[]') into c from (
+    select i.id, i.number, i.total, i.subtotal - i.discount as expected_net, coalesce(sum(ii.line_net), 0) as items_net
+      from public.invoices i left join public.invoice_items ii on ii.invoice_id = i.id
+     where i.owner_id = v_uid
+     group by i.id
+    having abs(coalesce(sum(ii.line_net), 0) - (i.subtotal - i.discount)) > 0.01 * count(ii.id) + 0.01
+        or abs(i.total - (i.subtotal - i.discount + i.tax_amount)) > 0.01
+     limit 50) x;
+
+  select coalesce(jsonb_agg(to_jsonb(x)), '[]') into d from (
+    select i.id, i.number, i.paid_amount, coalesce(sum(y.amount), 0) as payments
+      from public.invoices i left join public.payments y on y.invoice_id = i.id
+     where i.owner_id = v_uid
+     group by i.id having i.paid_amount <> coalesce(sum(y.amount), 0) limit 50) x;
+
+  select coalesce(jsonb_agg(to_jsonb(x)), '[]') into e from (
+    select id, name, stock_qty from public.products
+     where owner_id = v_uid and track_stock and deleted_at is null and stock_qty < 0 limit 50) x;
+
+  select coalesce(jsonb_agg(to_jsonb(x)), '[]') into f from (
+    select 'party' as kind, id, name, balance as value from public.parties
+     where owner_id = v_uid and deleted_at is not null and balance <> 0
+    union all
+    select 'product', id, name, stock_qty from public.products
+     where owner_id = v_uid and deleted_at is not null and stock_qty <> 0
+    limit 50) x;
+
+  return jsonb_build_object('stock_ledger', a, 'party_balance', b, 'invoice_totals', c,
+                            'invoice_payments', d, 'negative_stock', e, 'deleted_with_value', f,
+                            'checked_at', now());
+end $$;
+
+revoke execute on function public.admin_health() from public, anon;
+revoke execute on function public.check_integrity() from public, anon;
+grant  execute on function public.admin_health() to authenticated;
+grant  execute on function public.check_integrity() to authenticated;

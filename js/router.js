@@ -13,6 +13,7 @@ const ROUTES = {
   '/ledger': { page: () => import('./pages/ledger.js') },
   '/expenses': { page: () => import('./pages/expenses.js') },
   '/reports': { page: () => import('./pages/reports.js'), titleKey: 'nav.reports' },
+  '/admin': { page: () => import('./pages/admin.js'), titleKey: 'nav.admin' },
   '/audit': { page: () => import('./pages/audit.js'), titleKey: 'nav.audit' },
   '/backup': { page: () => import('./pages/backup.js'), titleKey: 'nav.backup' },
 };
